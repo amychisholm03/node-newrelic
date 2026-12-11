@@ -241,6 +241,52 @@ test('record attributes and linking metadata are merged into the forwarded log d
   assert.equal(logData['span.id'], 'span-456')
 })
 
+test('trace.id and span.id come from the log record context when it has a valid span', (t) => {
+  const { agent, logger } = t.nr
+  sinon.stub(agent.logs, 'add')
+  sinon.stub(agent, 'getLinkingMetadata').returns({
+    'trace.id': 'ambient-trace',
+    'span.id': 'ambient-span',
+    'entity.guid': 'guid-123'
+  })
+
+  // eslint-disable-next-line no-new
+  new SetupLogs({ agent, logger })
+
+  const traceId = '0af7651916cd43dd8448eb211c80319c'
+  const spanId = 'b7ad6b7169203331'
+  const context = otelApi.trace.setSpanContext(otelApi.ROOT_CONTEXT, {
+    traceId,
+    spanId,
+    traceFlags: otelApi.TraceFlags.SAMPLED
+  })
+  otelApi.logs.getLogger('test-lib').emit({ body: 'hello', severityNumber: 9, context })
+
+  const logData = agent.logs.add.args[0][0]
+  assert.equal(logData['trace.id'], traceId)
+  assert.equal(logData['span.id'], spanId)
+  assert.equal(logData['entity.guid'], 'guid-123', 'should keep the rest of the linking metadata')
+})
+
+test('falls back to ambient linking metadata when the log record context has no valid span', (t) => {
+  const { agent, logger } = t.nr
+  sinon.stub(agent.logs, 'add')
+  sinon.stub(agent, 'getLinkingMetadata').returns({ 'trace.id': 'trace-123', 'span.id': 'span-456' })
+
+  // eslint-disable-next-line no-new
+  new SetupLogs({ agent, logger })
+
+  otelApi.logs.getLogger('test-lib').emit({
+    body: 'hello',
+    severityNumber: 9,
+    context: otelApi.ROOT_CONTEXT
+  })
+
+  const logData = agent.logs.add.args[0][0]
+  assert.equal(logData['trace.id'], 'trace-123')
+  assert.equal(logData['span.id'], 'span-456')
+})
+
 test('attaches event.name to the forwarded log data when the log record has an eventName', (t) => {
   const { agent, logger } = t.nr
   sinon.stub(agent.logs, 'add')
